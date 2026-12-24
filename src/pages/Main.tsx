@@ -60,7 +60,10 @@ function VisitorCounter() {
   useEffect(() => {
     getOrCreateUid()
     fetch('/api/visitors?page=og', { method: 'POST' })
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error('visitor count failed')
+        return r.json()
+      })
       .then((d) => setCount(d.count))
       .catch(() => {})
   }, [])
@@ -94,9 +97,15 @@ function Guestbook() {
   const [showBanModal, setShowBanModal] = useState(false)
   const [myCountry, setMyCountry] = useState('')
 
-  const { data: posts = [] } = useQuery<Post[]>({
+  const { data: posts = [], isError: postsFailed } = useQuery<Post[]>({
     queryKey: ['posts'],
-    queryFn: () => fetch('/api/posts').then((r) => r.json()),
+    queryFn: () =>
+      fetch('/api/posts').then((r) => {
+        // Error responses are JSON objects, not post arrays; rendering one
+        // would crash the whole page.
+        if (!r.ok) throw new Error('loading posts failed')
+        return r.json()
+      }),
   })
 
   useEffect(() => {
@@ -119,9 +128,13 @@ function Guestbook() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-      }).then((r) => r.json().then((d) => ({ ok: r.ok, data: d }))),
-    onSuccess: ({ ok, data }) => {
-      if (!ok && data.banned) {
+      }).then(async (r) => {
+        const data = await r.json()
+        if (!r.ok && !data.banned) throw new Error('posting failed')
+        return data
+      }),
+    onSuccess: (data) => {
+      if (data.banned) {
         setBanned(true)
         setShowBanModal(true)
         return
@@ -184,6 +197,11 @@ function Guestbook() {
     <div className="section">
       <h2 className="heading">guestbook</h2>
       <div className="guestbook">
+        {postsFailed && (
+          <p className="text">
+            the guestbook is taking a nap, check back later
+          </p>
+        )}
         {allPosts.map((post) => {
           const date = new Date(post.createdAt)
           const dateStr = `${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}/${date.getFullYear()}`
@@ -286,6 +304,11 @@ function Guestbook() {
               ? 'posting...'
               : `>> sign guestbook ${myCountry ? countryFlag(myCountry) : ''}`}
           </button>
+          {createPost.isError && (
+            <p className="text" role="alert">
+              couldn&apos;t post that, try again later
+            </p>
+          )}
         </form>
       )}
     </div>
